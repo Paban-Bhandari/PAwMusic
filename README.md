@@ -162,7 +162,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 - The scanner lists audio files directly inside the selected folder; it does not scan subfolders.
 - When a cached list exists, it is shown at startup. Use pull-to-refresh or **Refresh** to scan the folder for changes; the app does not automatically rescan on resume.
 - Files that cannot provide a usable duration or readable metadata are skipped. Actual playback support depends on the device's available decoders.
-- Possible future work (not implemented): automatic rescanning on resume and playlist support.
+- Possible future work (not implemented): playlist support.
 
 ## License and author
 
