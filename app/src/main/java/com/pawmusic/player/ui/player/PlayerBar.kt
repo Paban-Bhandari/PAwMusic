@@ -1,0 +1,498 @@
+package com.pawmusic.player.ui.player
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.pawmusic.player.R
+import com.pawmusic.player.player.PlaybackUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerBar(viewModel: PlayerViewModel) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var expanded by remember { mutableStateOf(false) }
+    var contentVisible by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+
+    fun dismissSheet() {
+        scope.launch {
+            contentVisible = false
+            delay(ANIMATION_DURATION_MS.toLong())
+            expanded = false
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+    ) {
+        BackHandler(enabled = expanded) {
+            dismissSheet()
+        }
+
+        if (uiState.isReady && !expanded) {
+            MiniPlayer(
+                uiState = uiState,
+                viewModel = viewModel,
+                onExpand = { expanded = true },
+            )
+        }
+
+        if (expanded) {
+            LaunchedEffect(Unit) {
+                contentVisible = true
+            }
+
+            Dialog(
+                onDismissRequest = {
+                    dismissSheet()
+                },
+                properties = DialogProperties(
+                    dismissOnBackPress = true,
+                    dismissOnClickOutside = true,
+                    securePolicy = SecureFlagPolicy.Inherit,
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                    windowTitle = "PAwMusic",
+                ),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(
+                        visible = contentVisible,
+                        enter = slideInVertically(
+                            animationSpec = tween(ANIMATION_DURATION_MS),
+                            initialOffsetY = { it },
+                        ),
+                        exit = slideOutVertically(
+                            animationSpec = tween(ANIMATION_DURATION_MS),
+                            targetOffsetY = { it },
+                        ),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        Surface(
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(
+                                topStart = 24.dp,
+                                topEnd = 24.dp,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(screenHeight * 0.75f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawBehind {
+                                        drawRect(Color(0xFF15121A))
+                                    },
+                            ) {
+                                ExpandedPlayer(
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    onCollapse = {
+                                        dismissSheet()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(
+    uiState: PlaybackUiState,
+    viewModel: PlayerViewModel,
+    onExpand: () -> Unit,
+) {
+    val density = LocalDensity.current
+    var dragDistance by remember { mutableFloatStateOf(0f) }
+    val dragThreshold = with(density) { 48.dp.toPx() }
+
+    Surface(
+        onClick = onExpand,
+        tonalElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(bottom = 12.dp)
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { dragAmount ->
+                    dragDistance += dragAmount
+                },
+                onDragStopped = {
+                    if (dragDistance < -dragThreshold) {
+                        onExpand()
+                    }
+                    dragDistance = 0f
+                },
+            ),
+        shape = RoundedCornerShape(24.dp),
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AsyncImage(
+                model = uiState.artworkUri,
+                placeholder = painterResource(R.drawable.ic_album_placeholder),
+                error = painterResource(R.drawable.ic_album_placeholder),
+                contentDescription = stringResource(R.string.album_art, uiState.title.orEmpty()),
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Crop,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = uiState.title ?: stringResource(R.string.no_song_selected),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                )
+                Text(
+                    text = uiState.artist ?: stringResource(R.string.unknown_artist),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                )
+            }
+            IconButton(onClick = viewModel::previous) {
+                Icon(
+                    imageVector = Icons.Filled.SkipPrevious,
+                    contentDescription = stringResource(R.string.previous),
+                )
+            }
+            IconButton(onClick = viewModel::togglePlayPause) {
+                Icon(
+                    imageVector = if (uiState.isPlaying) {
+                        Icons.Filled.Pause
+                    } else {
+                        Icons.Filled.PlayArrow
+                    },
+                    contentDescription = stringResource(
+                        if (uiState.isPlaying) R.string.pause else R.string.play,
+                    ),
+                )
+            }
+            IconButton(onClick = viewModel::next) {
+                Icon(
+                    imageVector = Icons.Filled.SkipNext,
+                    contentDescription = stringResource(R.string.next),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedPlayer(
+    uiState: PlaybackUiState,
+    viewModel: PlayerViewModel,
+    onCollapse: () -> Unit,
+) {
+    val durationMs = uiState.durationMs.coerceAtLeast(1L)
+    val positionMs = uiState.positionMs.coerceIn(0L, durationMs)
+    val density = LocalDensity.current
+    val collapseThresholdPx = with(density) { 72.dp.toPx() }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+            .pointerInput(onCollapse) {
+                var dragDistance = 0f
+                detectVerticalDragGestures(
+                    onVerticalDrag = { _, dragAmount ->
+                        dragDistance += dragAmount
+                    },
+                    onDragEnd = {
+                        if (dragDistance > collapseThresholdPx) {
+                            onCollapse()
+                        }
+                        dragDistance = 0f
+                    },
+                    onDragCancel = {
+                        dragDistance = 0f
+                    },
+                )
+            },
+    ) {
+        val thumbnailSize = minOf(280.dp, maxHeight * 0.32f)
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 4.dp)
+                    .clickable(onClick = onCollapse),
+                shape = RoundedCornerShape(2.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {}
+
+            AsyncImage(
+                model = uiState.artworkUri,
+                placeholder = painterResource(R.drawable.ic_album_placeholder),
+                error = painterResource(R.drawable.ic_album_placeholder),
+                contentDescription = stringResource(R.string.album_art, uiState.title.orEmpty()),
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .size(thumbnailSize)
+                    .clip(RoundedCornerShape(24.dp)),
+                contentScale = ContentScale.Crop,
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 18.dp),
+            ) {
+                Text(
+                    text = uiState.title ?: stringResource(R.string.no_song_selected),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = uiState.artist ?: stringResource(R.string.unknown_artist),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                )
+            }
+
+            if (uiState.hasError) {
+                Text(
+                    text = stringResource(R.string.playback_error),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Slider(
+                    value = positionMs.toFloat(),
+                    onValueChange = { value ->
+                        viewModel.seekTo(value.toLong())
+                    },
+                    valueRange = 0f..durationMs.toFloat(),
+                    enabled = uiState.isReady,
+                    colors = SliderDefaults.colors(
+                        thumbColor = PLAYER_ACCENT,
+                        activeTrackColor = PLAYER_ACCENT,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = formatDuration(positionMs),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = formatDuration(uiState.durationMs),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(64.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SecondaryPlayerAction(
+                    label = stringResource(R.string.shuffle),
+                    selected = uiState.shuffleEnabled,
+                    enabled = uiState.isReady,
+                    icon = Icons.Filled.Shuffle,
+                    onClick = viewModel::toggleShuffle,
+                )
+                SecondaryPlayerAction(
+                    label = stringResource(R.string.repeat_current),
+                    selected = uiState.repeatCurrentEnabled,
+                    enabled = uiState.isReady,
+                    icon = Icons.Filled.RepeatOne,
+                    onClick = viewModel::toggleRepeatCurrent,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .offset(y = (-10).dp),
+                horizontalArrangement = Arrangement.spacedBy(36.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = viewModel::previous,
+                    enabled = uiState.isReady,
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipPrevious,
+                        contentDescription = stringResource(R.string.previous),
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+
+                Surface(
+                    onClick = viewModel::togglePlayPause,
+                    enabled = uiState.isReady,
+                    shape = RoundedCornerShape(50),
+                    color = PLAYER_ACCENT,
+                    modifier = Modifier.size(width = 84.dp, height = 52.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (uiState.isPlaying) {
+                                Icons.Filled.Pause
+                            } else {
+                                Icons.Filled.PlayArrow
+                            },
+                            contentDescription = stringResource(
+                                if (uiState.isPlaying) R.string.pause else R.string.play,
+                            ),
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = viewModel::next,
+                    enabled = uiState.isReady,
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipNext,
+                        contentDescription = stringResource(R.string.next),
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondaryPlayerAction(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(26.dp),
+        )
+    }
+}
+
+
+
+private fun formatDuration(durationMs: Long): String {
+    val totalSeconds = durationMs / 1000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(minutes, seconds)
+}
+
+private const val ANIMATION_DURATION_MS = 260
+private val PLAYER_ACCENT = Color(0xFFA855F7)

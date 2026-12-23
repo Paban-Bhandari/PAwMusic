@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PAwMusic</string>
+    <string name="choose_folder_intro">Choose one folder containing your music.</string>
+    <string name="choose_folder">Choose music folder</string>
+    <string name="selected_folder">Selected folder</string>
+    <string name="change_folder">Change folder</string>
+    <string name="permission_lost">PAwMusic no longer has access to the selected folder.</string>
+    <string name="choose_folder_again">Choose folder again</string>
+    <string name="folder_error">That folder could not be opened.</string>
+    <string name="try_again">Try again</string>
+    <string name="empty_folder">No audio files were found directly in this folder.</string>
+    <string name="no_playable_files">No playable audio files were found. %1$d unavailable files were skipped.</string>
+    <string name="skipped_files">%1$d unavailable files were skipped.</string>
+    <string name="scan_error">The folder could not be scanned.</string>
+    <string name="unknown_artist">Unknown artist</string>
+    <string name="album_art">Album art for %1$s</string>
+    <string name="no_song_selected">No song selected</string>
+    <string name="playback_error">This file could not be played.</string>
+    <string name="previous">Previous</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="repeat_current">Repeat current song</string>
+    <string name="notification_channel_name">PAwMusic playback</string>
+    <string name="search_music">Search title or artist</string>
+    <string name="clear_search">Clear search</string>
+    <string name="sort">Sort</string>
+    <string name="sort_option">%1$s - %2$s</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_artist">Artist</string>
+    <string name="sort_duration">Duration</string>
+    <string name="sort_date_modified">Date modified</string>
+    <string name="sort_ascending">Ascending</string>
+    <string name="sort_descending">Descending</string>
+    <string name="local_music_player">Your local music player</string>
+    <string name="more_options">More options</string>
+    <string name="refresh">Refresh</string>
+    <string name="no_cached_music">Pull down or use Refresh to scan this folder.</string>
+</resources>

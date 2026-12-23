@@ -1,0 +1,11 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+**/build/
+app/release/
+local.properties
+*.jks
+*.keystore
+*.apk
+/PAwMusic-splash.png
