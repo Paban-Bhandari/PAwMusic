@@ -6,19 +6,19 @@
 
 <p align="center"><strong>Your local music player</strong></p>
 
+<p align="center">
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.5.0"></a>
+  <a href="https://developer.android.com/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-UI-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose"></a>
+  <a href="https://m3.material.io/"><img src="https://img.shields.io/badge/Material%203-Design-6750A4" alt="Material 3"></a>
+  <a href="https://developer.android.com/"><img src="https://img.shields.io/badge/Min%20SDK-26-3DDC84?logo=android&logoColor=white" alt="Min SDK 26"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
+</p>
+
 <p align="center">An offline, ad-free Android music player for audio files in a folder you choose.</p>
 
 ## Quick links
 
 [Features](#features) · [Screenshots](#screenshots) · [Download](#download) · [Build](#build)
-
-## Badges
-
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-UI-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-[![Material 3](https://img.shields.io/badge/Material%203-Design-6750A4)](https://m3.material.io/)
-[![Min SDK](https://img.shields.io/badge/Min%20SDK-26-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ## About
 
@@ -50,6 +50,7 @@ I built PAwMusic because many music players I tried were full of ads. I wanted a
 | Library | Select one folder through the Storage Access Framework. PAwMusic remembers read access, lists audio files directly in that folder, and shows title, artist, duration, and embedded album art (or a placeholder). It caches the song list and supports manual refresh and pull-to-refresh. |
 | Search and sort | Search by title or artist. Sort by title, artist, duration, or date modified, in either direction. The sort choice is saved. Search filters the visible list without changing the playback queue. |
 | Playback | Previous, play/pause, next, seeking with elapsed and total time, shuffle, and repeat-one. Changing the sorted list updates the queue while preserving the current track. |
+| Player UI | When a track is selected, a mini-player sits at the bottom with artwork, title, artist, and transport controls. Tap it or swipe up to open an animated, bottom-sheet-style expanded player; swipe down or press Back to collapse it. |
 | Background | Media3 playback service with a media notification and system media controls. Media3 manages audio focus; playback also handles the system's headphone-unplug event. |
 
 ## Tech stack
@@ -102,22 +103,24 @@ flowchart LR
 
 ## Permissions and privacy
 
-The merged debug manifest declares the following permissions. The AndroidX signature permission is app-internal; it is not a user-granted permission.
+The release merged manifest declares these `<uses-permission>` entries. Permissions contributed by libraries are identified below.
 
 | Permission | Why it is present |
 | --- | --- |
-| `android.permission.FOREGROUND_SERVICE` | Allows the playback service to run in the foreground. |
-| `android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Declares the foreground service's media-playback type. |
-| `android.permission.POST_NOTIFICATIONS` | Allows the playback notification on Android 13 and later; the app requests this permission at runtime on those versions. |
-| `android.permission.ACCESS_NETWORK_STATE` | Added by Media3 ExoPlayer. The app does not declare `INTERNET` or use network services. |
+| `android.permission.FOREGROUND_SERVICE` | Declared by PAwMusic so its playback service can run in the foreground. |
+| `android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Declared by PAwMusic for the service's media-playback foreground-service type. |
+| `android.permission.POST_NOTIFICATIONS` | Declared by PAwMusic; requested at runtime on Android 13 and later so the playback notification can be shown. |
+| `android.permission.ACCESS_NETWORK_STATE` | Added by Media3 ExoPlayer. PAwMusic does not declare `INTERNET` or use network services. |
 | `android.permission.WAKE_LOCK` | Added by Media3 ExoPlayer for background playback. |
-| `com.pawmusic.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Signature-level permission added by AndroidX Core for internal, non-exported dynamic receivers. |
+| `com.pawmusic.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Added by AndroidX Core as a signature-level permission for internal dynamic receivers; it is not a user-granted permission. |
+
+The manifest also sets component-level permission gates: `android.permission.BLUETOOTH_PRIVILEGED` on Media3's Bluetooth validation activity and `android.permission.DUMP` on AndroidX ProfileInstaller's receiver. These are not `<uses-permission>` requests made by PAwMusic.
 
 Folder access is granted by Android's document picker for the folder the user chooses. PAwMusic does not request broad storage or media-library permissions. The project includes no ad or analytics SDK.
 
 ## Download
 
-Check [GitHub Releases](https://github.com/Paban-Bhandari/PAwMusic/releases) for installable builds when they are published.
+Download the latest APK from [GitHub Releases](https://github.com/Paban-Bhandari/PAwMusic/releases/latest). PAwMusic requires Android 8.0 (API 26) or later.
 
 ## Build
 
