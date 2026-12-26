@@ -134,8 +134,15 @@ The manifest also sets component-level permission gates: `android.permission.BLU
 Folder access is granted by Android's document picker for the folder the user chooses. PAwMusic does not request broad storage or media-library permissions. The project includes no ad or analytics SDK.
 
 ## Download
+<h2 align="center">Released Version</h2>
 
-Download the latest APK from [GitHub Releases](https://github.com/Paban-Bhandari/PAwMusic/releases/latest). The v1.1.0 release APK is named `PAwMusic-v1.1.0.apk`. PAwMusic requires Android 8.0 (API 26) or later.
+<p align="center">
+  <a href="https://github.com/Paban-Bhandari/PAwMusic/releases/latest">
+    <img src="https://img.shields.io/badge/Get%20it%20on-GitHub-181717?style=for-the-badge&logo=github" alt="Get PAwMusic on GitHub" height="40">
+  </a>
+</p>
+
+<p align="center">The v1.1.0 release APK is named <code>PAwMusic-v1.1.0.apk</code>. Requires Android 8.0 (API 26) or later.</p>
 
 ## Build
 
