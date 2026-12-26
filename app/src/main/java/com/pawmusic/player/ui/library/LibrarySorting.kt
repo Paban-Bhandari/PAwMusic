@@ -1,55 +1,41 @@
 package com.pawmusic.player.ui.library
 
-import com.pawmusic.player.data.model.SortDirection
-import com.pawmusic.player.data.model.SortField
-import com.pawmusic.player.data.model.SortPreference
 import com.pawmusic.player.data.model.Song
 
 data class SongSortKey(
     val id: String,
     val title: String,
     val artist: String?,
-    val durationMs: Long,
-    val dateModifiedMs: Long,
 )
 
-fun sortSongs(
+fun sortSongs(songs: List<Song>): List<Song> {
+    val songsById = songs.associateBy(Song::id)
+    return sortSongKeysByTitle(songs.map(Song::toSortKey))
+        .mapNotNull { songKey -> songsById[songKey.id] }
+}
+
+fun orderSongs(
     songs: List<Song>,
-    preference: SortPreference,
+    savedOrder: List<String>,
 ): List<Song> {
     val songsById = songs.associateBy(Song::id)
-    return sortSongKeys(
-        songs.map(Song::toSortKey),
-        preference,
-    ).mapNotNull { songKey -> songsById[songKey.id] }
+    return orderSongKeys(songs.map(Song::toSortKey), savedOrder)
+        .mapNotNull { songKey -> songsById[songKey.id] }
 }
 
-fun sortSongKeys(
+fun orderSongKeys(
     songs: List<SongSortKey>,
-    preference: SortPreference,
+    savedOrder: List<String>,
 ): List<SongSortKey> {
-    val comparator = when (preference.field) {
-        SortField.TITLE -> compareBy<SongSortKey> {
-            it.title.lowercase()
-        }
-        SortField.ARTIST -> compareBy<SongSortKey> {
-            it.artist.orEmpty().lowercase()
-        }
-        SortField.DURATION -> compareBy<SongSortKey> {
-            it.durationMs
-        }
-        SortField.DATE_MODIFIED -> compareBy<SongSortKey> {
-            it.dateModifiedMs
-        }
-    }
-
-    val sorted = songs.sortedWith(comparator)
-    return if (preference.direction == SortDirection.ASCENDING) {
-        sorted
-    } else {
-        sorted.reversed()
-    }
+    val songsById = songs.associateBy(SongSortKey::id)
+    val savedIds = savedOrder.distinct().filter(songsById::containsKey)
+    val orderedIds = savedIds.toSet()
+    return savedIds.mapNotNull(songsById::get) +
+        songs.filterNot { it.id in orderedIds }
 }
+
+fun sortSongKeysByTitle(songs: List<SongSortKey>): List<SongSortKey> =
+    songs.sortedBy { it.title.lowercase() }
 
 fun filterSongs(
     songs: List<Song>,
@@ -81,7 +67,5 @@ private fun Song.toSortKey(): SongSortKey {
         id = id,
         title = title,
         artist = artist,
-        durationMs = durationMs,
-        dateModifiedMs = dateModifiedMs,
     )
 }

@@ -12,6 +12,7 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val hasError: Boolean = false,
     val currentSongId: String? = null,
+    val hasStartedPlayback: Boolean = false,
     val shuffleEnabled: Boolean = false,
     val repeatCurrentEnabled: Boolean = false,
 )

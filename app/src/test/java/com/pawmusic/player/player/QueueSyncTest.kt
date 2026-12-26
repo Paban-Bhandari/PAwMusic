@@ -17,6 +17,28 @@ class QueueSyncTest {
     }
 
     @Test
+    fun previousAtFirstQueueItemWrapsToLast() {
+        assertEquals(2, wrappedQueueIndex(currentIndex = 0, mediaItemCount = 3, isNext = false))
+    }
+
+    @Test
+    fun nextAtLastQueueItemWrapsToFirst() {
+        assertEquals(0, wrappedQueueIndex(currentIndex = 2, mediaItemCount = 3, isNext = true))
+    }
+
+    @Test
+    fun navigationWithinQueueDoesNotWrap() {
+        assertEquals(null, wrappedQueueIndex(currentIndex = 1, mediaItemCount = 3, isNext = false))
+        assertEquals(null, wrappedQueueIndex(currentIndex = 1, mediaItemCount = 3, isNext = true))
+    }
+
+    @Test
+    fun emptyOrInvalidQueueDoesNotWrap() {
+        assertEquals(null, wrappedQueueIndex(currentIndex = 0, mediaItemCount = 0, isNext = true))
+        assertEquals(null, wrappedQueueIndex(currentIndex = 3, mediaItemCount = 3, isNext = false))
+    }
+
+    @Test
     fun unchangedQueueHasNoChanges() {
         val existing = listOf(item("a"), item("b"))
         val desired = listOf(item("a"), item("b"))
@@ -43,6 +65,17 @@ class QueueSyncTest {
         assertEquals(listOf("d"), plan.addIds)
         assertEquals(listOf("b", "d", "a"), plan.desiredIds)
         assertEquals("a", plan.currentId)
+    }
+
+    @Test
+    fun playlistQueueDropsSongsOutsidePlaylistWhenCurrentSongBelongsToIt() {
+        val existing = listOf(item("a"), item("b"), item("c"), item("d"))
+        val playlist = listOf(item("b"), item("d"))
+
+        val plan = buildQueueSyncPlan(existing, playlist, currentId = "b")
+
+        assertEquals(listOf("a", "c"), plan.removeIds)
+        assertEquals(listOf("b", "d"), plan.desiredIds)
     }
 
     @Test

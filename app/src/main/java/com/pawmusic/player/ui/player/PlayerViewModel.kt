@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.pawmusic.player.data.model.PlaybackState
+import com.pawmusic.player.data.model.Playlist
+import com.pawmusic.player.data.model.Song
 import com.pawmusic.player.player.PAwMusicController
 import com.pawmusic.player.player.PlaybackUiState
 import com.pawmusic.player.data.datastore.AppPreferences
@@ -24,6 +27,9 @@ class PlayerViewModel(
     private val appPreferences: AppPreferences,
 ) : ViewModel() {
     val uiState: StateFlow<PlaybackUiState> = controller.uiState
+    val playlists: StateFlow<List<Playlist>> = libraryViewModel.playlists
+    val librarySongs: StateFlow<List<Song>> = libraryViewModel.librarySongs
+    val activePlaylistId: StateFlow<String?> = libraryViewModel.activePlaylistId
 
     init {
         controller.connect()
@@ -55,10 +61,16 @@ class PlayerViewModel(
     }
 
     fun previous() {
+        if (syncActivePlaylistQueueForNavigation()) {
+            return
+        }
         controller.previous()
     }
 
     fun next() {
+        if (syncActivePlaylistQueueForNavigation()) {
+            return
+        }
         controller.next()
     }
 
@@ -71,7 +83,74 @@ class PlayerViewModel(
     }
 
     fun playSong(songId: String) {
-        controller.playSong(songId)
+        val songs = libraryViewModel.selectLibraryQueue()
+        if (songs.any { it.id == songId }) {
+            controller.playQueue(songs, songId)
+        }
+    }
+
+    fun playPlaylist(playlistId: String) {
+        val songs = libraryViewModel.selectPlaylistForPlayback(playlistId)
+        songs.firstOrNull()?.let { song ->
+            controller.playQueue(songs, song.id)
+        }
+    }
+
+    fun shufflePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            val songs = libraryViewModel.shufflePlaylistForPlayback(playlistId)
+            songs.firstOrNull()?.let { song ->
+                controller.playQueue(songs, song.id, shuffleEnabled = false)
+            }
+        }
+    }
+
+    fun shuffleLibrary() {
+        viewModelScope.launch {
+            val songs = libraryViewModel.shuffleLibraryForPlayback()
+            songs.firstOrNull()?.let { song ->
+                controller.playQueue(songs, song.id, shuffleEnabled = false)
+            }
+        }
+    }
+
+    fun addSongToPlaylist(playlistId: String, songUri: String) {
+        libraryViewModel.addSongToPlaylist(playlistId, songUri)
+    }
+
+    fun removeSongFromPlaylist(playlistId: String, songUri: String) {
+        libraryViewModel.removeSongFromPlaylist(playlistId, songUri)
+    }
+
+    private fun syncActivePlaylistQueueForNavigation(): Boolean {
+        val playlistSongs = libraryViewModel.activePlaylistSongsForPlayback() ?: return false
+        if (playlistSongs.isEmpty()) {
+            return true
+        }
+
+        val currentPlayback = uiState.value
+        val currentSongId = currentPlayback.currentSongId
+        if (currentSongId == null || playlistSongs.none { it.id == currentSongId }) {
+            controller.playQueue(
+                songs = playlistSongs,
+                startSongId = playlistSongs.first().id,
+                shuffleEnabled = false,
+            )
+            return true
+        }
+
+        controller.syncMediaItems(
+            songs = playlistSongs,
+            playbackState = PlaybackState(currentSongId, currentPlayback.positionMs),
+        )
+        return false
+    }
+
+    fun playPlaylistSong(playlistId: String, songId: String) {
+        val songs = libraryViewModel.selectPlaylistForPlayback(playlistId)
+        if (songs.any { it.id == songId }) {
+            controller.playQueue(songs, songId)
+        }
     }
 
     fun clearForFolderChange() {

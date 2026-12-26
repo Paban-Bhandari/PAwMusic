@@ -7,18 +7,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -27,16 +33,20 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,20 +54,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.pawmusic.player.R
 import com.pawmusic.player.data.model.Song
-import com.pawmusic.player.data.model.SortDirection
-import com.pawmusic.player.data.model.SortField
-import com.pawmusic.player.data.model.SortPreference
 import com.pawmusic.player.data.saf.FolderPickerUris
 import com.pawmusic.player.ui.folder.FolderPickerViewModel
 import com.pawmusic.player.ui.components.PAwMusicHeader
 import com.pawmusic.player.ui.player.PlayerBar
 import com.pawmusic.player.ui.player.PlayerViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,9 +77,21 @@ fun LibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val sortPreference by viewModel.sortPreference.collectAsStateWithLifecycle()
-    var sortMenuExpanded by remember { mutableStateOf(false) }
+    val autoSyncEnabled by viewModel.autoSyncEnabled.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val librarySongs by viewModel.librarySongs.collectAsStateWithLifecycle()
+    val playbackUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val activePlaylistId by playerViewModel.activePlaylistId.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val songCount = when (val state = uiState) {
+        is LibraryUiState.Ready -> state.songs.size
+        is LibraryUiState.Empty -> 0
+        else -> null
+    }
     var overflowMenuExpanded by remember { mutableStateOf(false) }
+    var showingPlaylists by remember { mutableStateOf(false) }
+    val navigationDockShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 
     val openFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -95,36 +116,21 @@ fun LibraryScreen(
                     containerColor = Color(0xFF080808),
                 ),
                 actions = {
-                    IconButton(onClick = { sortMenuExpanded = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.Sort,
-                            contentDescription = stringResource(R.string.sort),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false },
-                    ) {
-                        SortField.entries.forEach { field ->
-                            SortDirection.entries.forEach { direction ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                R.string.sort_option,
-                                                sortFieldLabel(field),
-                                                sortDirectionLabel(direction),
-                                            ),
-                                        )
-                                    },
-                                    onClick = {
-                                        viewModel.setSortPreference(
-                                            SortPreference(field, direction),
-                                        )
-                                        sortMenuExpanded = false
-                                    },
-                                )
-                            }
+                    if (!showingPlaylists) {
+                        IconButton(
+                            onClick = {
+                                playerViewModel.shuffleLibrary()
+                                coroutineScope.launch {
+                                    listState.scrollToItem(0)
+                                }
+                            },
+                            enabled = librarySongs.isNotEmpty(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shuffle,
+                                contentDescription = stringResource(R.string.shuffle_library),
+                                tint = Color.White,
+                            )
                         }
                     }
                     IconButton(onClick = { overflowMenuExpanded = true }) {
@@ -138,6 +144,18 @@ fun LibraryScreen(
                         onDismissRequest = { overflowMenuExpanded = false },
                     ) {
                         DropdownMenuItem(
+                            text = { Text(stringResource(R.string.auto_sync)) },
+                            onClick = {
+                                viewModel.setAutoSyncEnabled(!autoSyncEnabled)
+                            },
+                            trailingIcon = {
+                                Switch(
+                                    checked = autoSyncEnabled,
+                                    onCheckedChange = viewModel::setAutoSyncEnabled,
+                                )
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.change_folder)) },
                             onClick = {
                                 overflowMenuExpanded = false
@@ -146,26 +164,88 @@ fun LibraryScreen(
                                 )
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.refresh)) },
-                            onClick = {
-                                overflowMenuExpanded = false
-                                viewModel.refresh()
-                            },
-                        )
                     }
                 },
             )
         },
         bottomBar = {
-            PlayerBar(playerViewModel)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                PlayerBar(playerViewModel)
+                NavigationBar(
+                    modifier = Modifier
+                        .fillMaxWidth(0.86f)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(vertical = 4.dp)
+                        .height(80.dp)
+                        .shadow(8.dp, navigationDockShape)
+                        .clip(navigationDockShape),
+                    containerColor = Color(0xFF080808),
+                    tonalElevation = 0.dp,
+                ) {
+                    NavigationBarItem(
+                        selected = !showingPlaylists,
+                        onClick = { showingPlaylists = false },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.LibraryMusic,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.library)) },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.primary,
+                            selectedIconColor = Color.White,
+                            selectedTextColor = Color.White,
+                        ),
+                    )
+                    NavigationBarItem(
+                        selected = showingPlaylists,
+                        onClick = { showingPlaylists = true },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.playlists)) },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.primary,
+                            selectedIconColor = Color.White,
+                            selectedTextColor = Color.White,
+                        ),
+                    )
+                }
+            }
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
+        if (showingPlaylists) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                PlaylistScreen(
+                    playlists = playlists,
+                    songs = librarySongs,
+                    activePlaylistId = activePlaylistId,
+                    isPlaying = playbackUiState.isPlaying,
+                    onCreatePlaylist = viewModel::createPlaylist,
+                    onDeletePlaylist = viewModel::deletePlaylist,
+                    onRenamePlaylist = viewModel::renamePlaylist,
+                    onAddSong = viewModel::addSongToPlaylist,
+                    onRemoveSong = viewModel::removeSongFromPlaylist,
+                    onPlayPlaylist = playerViewModel::playPlaylist,
+                    onShufflePlaylist = playerViewModel::shufflePlaylist,
+                    onPlaySong = playerViewModel::playPlaylistSong,
+                    onTogglePlayPause = playerViewModel::togglePlayPause,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
             TextField(
                 value = searchQuery,
                 onValueChange = viewModel::setSearchQuery,
@@ -202,30 +282,30 @@ fun LibraryScreen(
                 ),
             )
 
-            Text(
-                text = stringResource(
-                    R.string.sort_option,
-                    sortFieldLabel(sortPreference.field),
-                    sortDirectionLabel(sortPreference.direction),
-                ),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(modifier = Modifier.weight(1f))
+                songCount?.let { count ->
+                    Text(
+                        text = pluralStringResource(R.plurals.song_count, count, count),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
-            PullToRefreshBox(
-                isRefreshing = when (val state = uiState) {
-                    LibraryUiState.Loading -> true
-                    is LibraryUiState.Ready -> state.isRefreshing
-                    is LibraryUiState.Empty -> state.isRefreshing
-                    else -> false
-                },
-                onRefresh = viewModel::refresh,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .weight(1f),
             ) {
                 when (val state = uiState) {
+                    LibraryUiState.Initializing -> Unit
+
                     LibraryUiState.Loading -> {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -236,7 +316,10 @@ fun LibraryScreen(
                     }
 
                     is LibraryUiState.Ready -> {
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            state = listState,
+                        ) {
                             if (state.skippedCount > 0) {
                                 item {
                                     Text(
@@ -281,7 +364,7 @@ fun LibraryScreen(
                         StateMessage(
                             message = stringResource(R.string.scan_error),
                             actionLabel = stringResource(R.string.try_again),
-                            onAction = viewModel::refresh,
+                            onAction = viewModel::retryScan,
                         )
                     }
 
@@ -291,19 +374,18 @@ fun LibraryScreen(
                         )
                     }
 
-                    LibraryUiState.NeedsRefresh -> {
-                        StateMessage(
-                            message = stringResource(R.string.no_cached_music),
-                        )
+                    LibraryUiState.NeedsAutoSync -> {
+                        StateMessage(message = stringResource(R.string.no_cached_music))
                     }
                 }
             }
         }
     }
 }
+}
 
 @Composable
-private fun SongRow(
+internal fun SongRow(
     song: Song,
     onClick: () -> Unit,
 ) {
@@ -334,37 +416,15 @@ private fun SongRow(
             Text(
                 text = song.artist ?: stringResource(R.string.unknown_artist),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(
             text = formatDuration(song.durationMs),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun sortFieldLabel(field: SortField): String {
-    return stringResource(
-        when (field) {
-            SortField.TITLE -> R.string.sort_title
-            SortField.ARTIST -> R.string.sort_artist
-            SortField.DURATION -> R.string.sort_duration
-            SortField.DATE_MODIFIED -> R.string.sort_date_modified
-        },
-    )
-}
-
-@Composable
-private fun sortDirectionLabel(direction: SortDirection): String {
-    return stringResource(
-        when (direction) {
-            SortDirection.ASCENDING -> R.string.sort_ascending
-            SortDirection.DESCENDING -> R.string.sort_descending
-        },
-    )
 }
 
 @Composable

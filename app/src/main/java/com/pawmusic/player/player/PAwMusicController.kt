@@ -2,6 +2,7 @@ package com.pawmusic.player.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -27,6 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeoutException
 
 class PAwMusicController(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -37,7 +39,14 @@ class PAwMusicController(private val context: Context) {
     private var controller: MediaController? = null
     private var pendingMediaItems: List<MediaItem>? = null
     private var pendingPlaybackState: PlaybackState? = null
+    private var pendingPlaySongId: String? = null
+    private var pendingShuffleEnabled: Boolean? = null
+    private val pendingPlayerActions = mutableListOf<(MediaController) -> Unit>()
     private var positionJob: Job? = null
+    private var connectionTimeoutJob: Job? = null
+    private var connectionRetryJob: Job? = null
+    private var nextConnectionRetryDelayMs = INITIAL_CONNECTION_RETRY_DELAY_MS
+    private var isReleased = false
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -95,9 +104,11 @@ class PAwMusicController(private val context: Context) {
     }
 
     fun connect() {
-        if (controllerFuture != null) {
+        if (isReleased || controller != null || controllerFuture != null) {
             return
         }
+        connectionRetryJob?.cancel()
+        connectionRetryJob = null
 
         val sessionToken = SessionToken(
             context,
@@ -107,22 +118,68 @@ class PAwMusicController(private val context: Context) {
         controllerFuture = future
         future.addListener(
             {
-                try {
-                    onControllerReady(future.get())
-                } catch (_: CancellationException) {
-                    setConnectionError()
-                } catch (_: InterruptedException) {
-                    setConnectionError()
-                } catch (_: ExecutionException) {
-                    setConnectionError()
+                if (controllerFuture === future && !isReleased) {
+                    try {
+                        onControllerReady(future.get())
+                        connectionTimeoutJob?.cancel()
+                        connectionTimeoutJob = null
+                        nextConnectionRetryDelayMs = INITIAL_CONNECTION_RETRY_DELAY_MS
+                    } catch (error: CancellationException) {
+                        onControllerConnectionFailed(future, error)
+                    } catch (error: InterruptedException) {
+                        onControllerConnectionFailed(future, error)
+                    } catch (error: ExecutionException) {
+                        onControllerConnectionFailed(
+                            future,
+                            error.cause ?: error,
+                        )
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context),
         )
+        connectionTimeoutJob = scope.launch {
+            delay(CONNECTION_TIMEOUT_MS)
+            if (controllerFuture === future && !future.isDone) {
+                onControllerConnectionFailed(
+                    future,
+                    TimeoutException("Timed out connecting to the playback service."),
+                )
+            }
+        }
     }
 
     fun syncMediaItems(songs: List<Song>, playbackState: PlaybackState) {
-        val mediaItems = songs.map { song ->
+        val mediaItems = songs.toMediaItems()
+        pendingMediaItems = mediaItems
+        pendingPlaybackState = playbackState
+        controller?.let { syncQueue(it, mediaItems, playbackState) } ?: connect()
+    }
+
+    fun playQueue(
+        songs: List<Song>,
+        startSongId: String,
+        shuffleEnabled: Boolean? = null,
+    ) {
+        val mediaItems = songs.toMediaItems()
+        val startIndex = mediaItems.indexOfFirst { it.mediaId == startSongId }
+        require(startIndex >= 0) { "Song is not in the playback queue: $startSongId" }
+        pendingMediaItems = mediaItems
+        pendingPlaybackState = PlaybackState(startSongId, 0L)
+        pendingPlaySongId = startSongId
+        pendingShuffleEnabled = shuffleEnabled
+        controller?.let { mediaController ->
+            mediaController.setMediaItems(mediaItems, startIndex, 0L)
+            shuffleEnabled?.let { mediaController.shuffleModeEnabled = it }
+            mediaController.prepare()
+            mediaController.play()
+            pendingPlaySongId = null
+            pendingShuffleEnabled = null
+        } ?: connect()
+    }
+
+    private fun List<Song>.toMediaItems(): List<MediaItem> {
+        return map { song ->
             val metadata = MediaMetadata.Builder()
                 .setTitle(song.title)
                 .setArtist(song.artist)
@@ -134,67 +191,100 @@ class PAwMusicController(private val context: Context) {
                 .setMediaMetadata(metadata)
                 .build()
         }
-        pendingMediaItems = mediaItems
-        pendingPlaybackState = playbackState
-        controller?.let { syncQueue(it, mediaItems, playbackState) }
     }
 
     fun togglePlayPause() {
-        val controller = controller ?: return
-        if (controller.isPlaying) {
-            controller.pause()
-        } else {
-            controller.play()
+        executeWhenConnected { mediaController ->
+            if (mediaController.isPlaying) {
+                mediaController.pause()
+            } else {
+                mediaController.play()
+            }
         }
     }
 
     fun seekTo(positionMs: Long) {
-        controller?.seekTo(positionMs.coerceAtLeast(0L))
+        executeWhenConnected { mediaController ->
+            mediaController.seekTo(positionMs.coerceAtLeast(0L))
+        }
     }
 
     fun previous() {
-        controller?.seekToPreviousMediaItem()
+        executeWhenConnected { mediaController ->
+            val wrappedIndex = wrappedQueueIndex(
+                currentIndex = mediaController.currentMediaItemIndex,
+                mediaItemCount = mediaController.mediaItemCount,
+                isNext = false,
+            )
+            if (wrappedIndex != null) {
+                mediaController.seekToDefaultPosition(wrappedIndex)
+            } else {
+                mediaController.seekToPreviousMediaItem()
+            }
+        }
     }
 
     fun next() {
-        controller?.seekToNextMediaItem()
+        executeWhenConnected { mediaController ->
+            val wrappedIndex = wrappedQueueIndex(
+                currentIndex = mediaController.currentMediaItemIndex,
+                mediaItemCount = mediaController.mediaItemCount,
+                isNext = true,
+            )
+            if (wrappedIndex != null) {
+                mediaController.seekToDefaultPosition(wrappedIndex)
+            } else {
+                mediaController.seekToNextMediaItem()
+            }
+        }
     }
 
     fun toggleShuffle() {
-        val mediaController = controller ?: return
-        mediaController.shuffleModeEnabled = !mediaController.shuffleModeEnabled
+        executeWhenConnected { mediaController ->
+            mediaController.shuffleModeEnabled = !mediaController.shuffleModeEnabled
+        }
     }
 
     fun toggleRepeatCurrent() {
-        val mediaController = controller ?: return
-        mediaController.repeatMode = if (
-            mediaController.repeatMode == Player.REPEAT_MODE_ONE
-        ) {
-            Player.REPEAT_MODE_OFF
-        } else {
-            Player.REPEAT_MODE_ONE
+        executeWhenConnected { mediaController ->
+            mediaController.repeatMode = if (
+                mediaController.repeatMode == Player.REPEAT_MODE_ONE
+            ) {
+                Player.REPEAT_MODE_ALL
+            } else {
+                Player.REPEAT_MODE_ONE
+            }
         }
     }
 
     fun playSong(songId: String) {
-        val mediaController = controller ?: return
-        val index = (0 until mediaController.mediaItemCount).firstOrNull { index ->
-            mediaController.getMediaItemAt(index).mediaId == songId
-        } ?: return
-        mediaController.seekToDefaultPosition(index)
-        mediaController.play()
+        executeWhenConnected { mediaController ->
+            val index = (0 until mediaController.mediaItemCount).firstOrNull { index ->
+                mediaController.getMediaItemAt(index).mediaId == songId
+            } ?: return@executeWhenConnected
+            mediaController.seekToDefaultPosition(index)
+            mediaController.play()
+        }
     }
 
     fun clearForFolderChange() {
-        val mediaController = controller ?: return
         pendingMediaItems = null
         pendingPlaybackState = null
+        pendingPlaySongId = null
+        pendingShuffleEnabled = null
+        pendingPlayerActions.clear()
+        val mediaController = controller ?: return
         mediaController.stop()
         mediaController.clearMediaItems()
         updateState()
     }
 
     fun release() {
+        isReleased = true
+        connectionTimeoutJob?.cancel()
+        connectionRetryJob?.cancel()
+        connectionTimeoutJob = null
+        connectionRetryJob = null
         stopPositionTicker()
         controller?.removeListener(listener)
         controller?.release()
@@ -203,11 +293,15 @@ class PAwMusicController(private val context: Context) {
         controllerFuture = null
         pendingMediaItems = null
         pendingPlaybackState = null
+        pendingPlaySongId = null
+        pendingShuffleEnabled = null
+        pendingPlayerActions.clear()
         scope.cancel()
     }
 
     private fun onControllerReady(mediaController: MediaController) {
         controller = mediaController
+        _uiState.value = _uiState.value.copy(hasError = false)
         mediaController.addListener(listener)
         pendingMediaItems?.let { mediaItems ->
             syncQueue(
@@ -216,7 +310,71 @@ class PAwMusicController(private val context: Context) {
                 pendingPlaybackState ?: PlaybackState(null, 0L),
             )
         }
+        pendingShuffleEnabled?.let { shuffleEnabled ->
+            mediaController.shuffleModeEnabled = shuffleEnabled
+            pendingShuffleEnabled = null
+        }
+        pendingPlaySongId?.let { songId ->
+            val index = findMediaItemIndex(mediaController, songId)
+            if (index >= 0) {
+                mediaController.seekToDefaultPosition(index)
+                mediaController.play()
+            }
+            pendingPlaySongId = null
+        }
+        pendingPlayerActions.toList().forEach { action ->
+            action(mediaController)
+        }
+        pendingPlayerActions.clear()
         updateState()
+    }
+
+    private fun executeWhenConnected(action: (MediaController) -> Unit) {
+        val mediaController = controller
+        if (mediaController != null) {
+            action(mediaController)
+        } else {
+            pendingPlayerActions += action
+            connect()
+        }
+    }
+
+    private fun onControllerConnectionFailed(
+        future: ListenableFuture<MediaController>,
+        error: Throwable,
+    ) {
+        if (controllerFuture !== future || isReleased) {
+            return
+        }
+
+        controllerFuture = null
+        connectionTimeoutJob?.cancel()
+        connectionTimeoutJob = null
+        if (!future.isDone) {
+            future.cancel(true)
+        }
+        Log.e(LOG_TAG, "Playback service connection failed; retrying.", error)
+        setConnectionError()
+        scheduleConnectionRetry()
+    }
+
+    private fun scheduleConnectionRetry() {
+        if (
+            isReleased ||
+            controller != null ||
+            connectionRetryJob?.isActive == true
+        ) {
+            return
+        }
+
+        val retryDelayMs = nextConnectionRetryDelayMs
+        nextConnectionRetryDelayMs = (retryDelayMs * 2L)
+            .coerceAtMost(MAX_CONNECTION_RETRY_DELAY_MS)
+        connectionRetryJob = scope.launch {
+            delay(retryDelayMs)
+            connectionRetryJob = null
+            connect()
+        }
     }
 
     private fun syncQueue(
@@ -340,6 +498,7 @@ class PAwMusicController(private val context: Context) {
             positionMs = mediaController.currentPosition.coerceAtLeast(0L),
             durationMs = durationMs,
             currentSongId = mediaItem?.mediaId,
+            hasStartedPlayback = _uiState.value.hasStartedPlayback || mediaController.isPlaying,
             shuffleEnabled = mediaController.shuffleModeEnabled,
             repeatCurrentEnabled = mediaController.repeatMode == Player.REPEAT_MODE_ONE,
         )
@@ -367,6 +526,10 @@ class PAwMusicController(private val context: Context) {
     }
 
     private companion object {
+        const val LOG_TAG = "PAwMusicController"
+        const val CONNECTION_TIMEOUT_MS = 10_000L
+        const val INITIAL_CONNECTION_RETRY_DELAY_MS = 500L
+        const val MAX_CONNECTION_RETRY_DELAY_MS = 8_000L
         const val POSITION_UPDATE_INTERVAL_MS = 250L
     }
 }

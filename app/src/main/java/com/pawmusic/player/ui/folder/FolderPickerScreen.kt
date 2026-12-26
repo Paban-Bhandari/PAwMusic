@@ -1,5 +1,6 @@
 package com.pawmusic.player.ui.folder
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,20 +30,31 @@ import com.pawmusic.player.ui.components.PAwMusicHeader
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FolderPickerScreen(viewModel: FolderPickerViewModel) {
+fun FolderPickerScreen(
+    viewModel: FolderPickerViewModel,
+    onNewFolderSelected: (Uri) -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val openFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        uri?.let(viewModel::onFolderSelected)
+        uri?.let { selectedUri ->
+            viewModel.onFolderSelected(selectedUri) {
+                onNewFolderSelected(selectedUri)
+            }
+        }
     }
 
     Scaffold(
+        containerColor = Color(0xFF080808),
         topBar = {
             TopAppBar(
                 title = {
                     PAwMusicHeader()
                 },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF080808),
+                ),
             )
         },
     ) { padding ->

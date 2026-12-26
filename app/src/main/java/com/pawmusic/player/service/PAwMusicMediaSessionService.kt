@@ -3,6 +3,7 @@ package com.pawmusic.player.service
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -31,6 +32,7 @@ class PAwMusicMediaSessionService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        player.repeatMode = Player.REPEAT_MODE_ALL
         mediaSession = MediaSession.Builder(this, player)
             .setId("PAwMusic")
             .setCallback(object : MediaSession.Callback {

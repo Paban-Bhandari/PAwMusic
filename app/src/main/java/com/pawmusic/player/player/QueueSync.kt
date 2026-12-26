@@ -27,6 +27,21 @@ fun shouldRestoreSavedState(mediaItemCount: Int): Boolean {
     return mediaItemCount == 0
 }
 
+fun wrappedQueueIndex(
+    currentIndex: Int,
+    mediaItemCount: Int,
+    isNext: Boolean,
+): Int? {
+    if (mediaItemCount <= 0 || currentIndex !in 0 until mediaItemCount) {
+        return null
+    }
+    return when {
+        isNext && currentIndex == mediaItemCount - 1 -> 0
+        !isNext && currentIndex == 0 -> mediaItemCount - 1
+        else -> null
+    }
+}
+
 fun buildQueueSyncPlan(
     existingItems: List<QueueItemSnapshot>,
     desiredItems: List<QueueItemSnapshot>,

@@ -4,9 +4,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import com.pawmusic.player.ui.folder.FolderPickerScreen
 import com.pawmusic.player.ui.folder.FolderPickerUiState
 import com.pawmusic.player.ui.folder.FolderPickerViewModel
@@ -25,6 +25,8 @@ fun PAwMusicScreen(
 ) {
     val folderState by folderViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val libraryViewModel: LibraryViewModel =
+        viewModel(factory = libraryViewModelFactory)
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         folderViewModel.refreshPermission()
@@ -32,8 +34,6 @@ fun PAwMusicScreen(
 
     when (folderState) {
         is FolderPickerUiState.Ready -> {
-            val libraryViewModel: LibraryViewModel =
-                viewModel(factory = libraryViewModelFactory)
             val playerViewModel: PlayerViewModel = viewModel(
                 factory = PlayerViewModelFactory(
                     context = context,
@@ -41,6 +41,9 @@ fun PAwMusicScreen(
                     appPreferences = appPreferences,
                 ),
             )
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                libraryViewModel.syncOnResume()
+            }
             LibraryScreen(
                 viewModel = libraryViewModel,
                 playerViewModel = playerViewModel,
@@ -48,7 +51,12 @@ fun PAwMusicScreen(
             )
         }
         else -> {
-            FolderPickerScreen(folderViewModel)
+            FolderPickerScreen(
+                viewModel = folderViewModel,
+                onNewFolderSelected = { uri ->
+                    libraryViewModel.scanSelectedFolder(uri)
+                },
+            )
         }
     }
 }
